@@ -1,0 +1,60 @@
+services:
+  mysqldb:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: bookdb
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: [ "CMD", "mysqladmin", "ping", "-h", "localhost" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  pricing-service:
+    build: ./pricing-service
+    ports:
+      - "8085:8081"
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8081/actuator/health" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - tp26-net
+
+  book-service:
+    build: ./book-service
+    depends_on:
+      mysqldb:
+        condition: service_healthy
+      pricing-service:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysqldb:3306/bookdb?allowPublicKeyRetrieval=true&useSSL=false
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      PRICING_SERVICE_URL: http://pricing-service:8081/prices/
+    ports:
+      - "8080-8082:8080" # Map to range of ports for replicas
+    deploy:
+      replicas: 3
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8080/actuator/health" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - tp26-net
+
+volumes:
+  mysql_data:
+
+
+networks:
+  tp26-net:
+    driver: bridge
